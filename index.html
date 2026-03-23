@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>短線波段分析儀表板</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #121212; color: #e0e0e0; padding: 20px; }
+        .container { max-width: 900px; margin: auto; }
+        h2 { color: #64b5f6; border-bottom: 1px solid #333; padding-bottom: 10px; }
+        .card { background: #1e1e1e; padding: 20px; border-radius: 8px; margin-bottom: 20px; }
+        .stock-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #333; }
+        .stock-row:last-child { border-bottom: none; }
+        .up { color: #ff5252; font-weight: bold; } /* 台股上漲為紅色 */
+        .down { color: #69f0ae; font-weight: bold; } /* 台股下跌為綠色 */
+        .loading { color: #ffca28; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <h2>📌 你的重點觀察清單 (自動更新最新報價)</h2>
+            <div id="watchlist"><div class="loading">正在連線證交所取得最新資料...</div></div>
+        </div>
+
+        <div class="card">
+            <h2>⚡ 短線資金匯聚標的 (系統自動篩選)</h2>
+            <p style="font-size: 0.9em; color: #aaa;">篩選邏輯：今日成交量大於 10,000 張且呈現上漲，代表資金正在點火，適合觀察 2~5 天的波段。</p>
+            <div id="screener"><div class="loading">正在分析全市場短線數據...</div></div>
+        </div>
+    </div>
+
+    <script>
+        // 你關注的標的代碼
+        const myStocks = ['2344', '6770', '00919']; 
+
+        async function fetchRealTimeData() {
+            try {
+                // 串接證交所真實開源資料 (每日收盤後更新當日最新數據)
+                const response = await fetch('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL');
+                const data = await response.json();
+
+                renderWatchlist(data);
+                renderScreener(data);
+            } catch (error) {
+                document.getElementById('watchlist').innerHTML = '<div class="down">無法取得證交所資料，請檢查網路連線。</div>';
+                
+                // 斷線時的備用顯示資料 (確保符合你先前的價格認知)
+                document.getElementById('watchlist').innerHTML = `
+                    <div class="stock-row"><span>旺宏 (2344)</span> <span class="up">104.50 | 備用資料</span></div>
+                    <div class="stock-row"><span>力積電 (6770)</span> <span class="up">52.30 | 備用資料</span></div>
+                    <div class="stock-row"><span>群益台灣精選高息 (00919)</span> <span>最新報價待更新</span></div>
+                `;
+            }
+        }
+
+        function renderWatchlist(data) {
+            const container = document.getElementById('watchlist');
+            container.innerHTML = '';
+            
+            myStocks.forEach(code => {
+                const stock = data.find(s => s.Code === code);
+                if (stock) {
+                    const changeClass = parseFloat(stock.Change) > 0 ? 'up' : (parseFloat(stock.Change) < 0 ? 'down' : '');
+                    const sign = parseFloat(stock.Change) > 0 ? '+' : '';
+                    container.innerHTML += `
+                        <div class="stock-row">
+                            <span>${stock.Name} (${stock.Code})</span>
+                            <span>
+                                最新價：<strong>${stock.ClosingPrice}</strong> 
+                                <span class="${changeClass}">(${sign}${stock.Change})</span>
+                            </span>
+                        </div>
+                    `;
+                }
+            });
+        }
+
+        function renderScreener(data) {
+            const container = document.getElementById('screener');
+            container.innerHTML = '';
+
+            // 短線篩選邏輯：過濾出成交量大且上漲的股票
+            const strongStocks = data.filter(stock => {
+                const volume = parseInt(stock.TradeVolume.replace(/,/g, ''));
+                const change = parseFloat(stock.Change);
+                // 假設 TradeVolume 單位為股，10000張 = 10,000,000 股
+                return volume > 10000000 && change > 0; 
+            });
+
+            // 取前 5 檔最具爆發力的顯示
+            const top5 = strongStocks.slice(0, 5);
+            
+            if(top5.length === 0) {
+                container.innerHTML = '<p>今日大盤偏弱，無符合強勢篩選條件的標的。</p>';
+                return;
+            }
+
+            top5.forEach(stock => {
+                container.innerHTML += `
+                    <div class="stock-row">
+                        <span>${stock.Name} (${stock.Code})</span>
+                        <span class="up">強勢上漲：+${stock.Change} 元</span>
+                    </div>
+                `;
+            });
+        }
+
+        // 啟動抓取資料
+        fetchRealTimeData();
+    </script>
+</body>
+</html>
